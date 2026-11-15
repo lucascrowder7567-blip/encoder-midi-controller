@@ -71,3 +71,121 @@ there where some issues.
 
 I plan on doing some finale edits on the PCB to fix these issues next
 
+# October 17 fixing issues
+
+from yesterday i had these problems \-
+
+- the holes to screw everything together are to  close to the edges and look weird  
+- I wanted the knobs to be a bit wider  
+- the transition between the lower section and the higher section looks weird with it being sandwiched closely between the knobs and keys  
+- the bar between some of the keys is rather thin and could be fragile  
+- there is an uneven spacing on ether side of the board
+
+I went back to the PCB cad and spaced everything out a bit better
+![PCB before](assets/Screenshot(15).png) ![PCB after](assets/Screenshot(16).png)
+
+I afterword had to redo most of the cad for the case but things went fairly smoothly
+
+# October 19-31 studying code
+
+throughout this time I was to busy to work much on the project much other than of and on studying the piko sdk and refreshing myself on the c coding language. 
+![pico sdk](assets/Screenshot(17).png) ![c logo](assets/Screenshot(18).png)
+
+I found that in order to send midi packages I needed to use the midi USB library
+
+I ended up setting up the pico extension in vs code so I could push the code when I ended up writing it
+
+# November 6 starting programing
+
+today I started the code for the midi device ![cmake code](assets/Screenshot(19).png)
+
+I spent the day mostly on the configuration header files for tiny USB and figuring out the cmake. I got the USB\_descriptors and tusb\_config files from the tiny USB git-hub and updated them to fit my needs
+
+# November 7 continuing code
+
+today I worked on the main file and figured out reading the encoders
+![pio](assets/Screenshot(20).png)
+
+I wanted the ability to read the encoders using quadrature so they would be more acurate and I fond that on the pico you can use pio state machines to calculate thing like this so I used the premade one they they have on there git hub with minor ajustments.
+
+I then made a function to take the value and return the displacement from the previous value formatting it to be sent as a midi signal
+
+# November 9 the bulk of it
+today I worked on setting u both the switch board and the majority of the midi task
+![main loop](assets/Screenshot(21).png)
+
+the code that I found for inspiration for how to work the switch board was just outputting it to the console and I needed a way to get the value out of the function.
+I felt that it would be tedious and messy to return each value separately like I was doing with the encoders so I used the following code to update an aray whenever one of the values change.
+
+      for (int r = 0; r < NUM_ROWS; r++) {
+        // Drive current row low
+        gpio_put(ROW_PINS[r], 0);
+        
+        // Small delay for signal stabilization
+        sleep_us(10);
+
+        for (int c = 0; c < NUM_COLS; c++) {
+            //turn the row and colom into the sitch number (r1 c1 = sw1)  (r1 c2 =sw2)  (r2 c1 = sw3) ext
+            sw_num = 2*(r-1)+c;
+            // Check if column is pulled low by the active row
+            if (gpio_get(COL_PINS[c]) == 0) {
+                sw[sw_num]=127;
+            }else{ 
+                sw[sw_num]=0;
+            }
+
+        }  
+this worked fairly well so I decided to do the same with the encoders 
+
+# November 11 sending midi signals
+all that was left to do before getting the parts was to put in the code to actually send the signals. which was simple enough
+![midi task code](assets/Screenshot(22).png)
+
+# November 14 encoder issues
+
+I realized that there was en error in my code. the value for the encoder is found more often than the signal is sent and the value sent is based on the difference from the previous value collected so if it is collected twice before the value is sent than the first value is deleted
+
+    void encoder_task(PIO pio, uint sm, uint8_t NUM_SM, uint *en){
+    
+        for (int i =0; i < NUM_SM; i++){
+    
+            int32_t old_value = en[i];
+            int32_t new_value = quadrature_encoder_get_count(pio, sm);
+            int32_t delta = new_value - old_value;
+            en[i] = 64 + delta;
+    
+        }
+      
+    }
+
+I added the following lines to make it only poll once per time the midi signal is sent
+        
+        static uint32_t start_ms = 0;
+    
+        if (board_millis() - start_ms < poll_rate - 15 ) return; // not enough time
+        start_ms += poll_rate;
+
+there is an extra - 15 to offset it am make sure it always havens before the midi task 
+
+![encoder code](assets/Screenshot(23).png)
+
+as I was writing this I realized another problem
+if a switch is pressed between polls it will not register
+instead of passing it into an array i changed it to call a function
+
+          for (int c = 0; c < NUM_COLS; c++) {
+            //turn the row and colom into the sitch number (r1 c1 = sw1)  (r1 c2 =sw2)  (r2 c1 = sw3) ext
+            sw_num = 2*(r-1)+c;
+            // Check if column is pulled low by the active row
+            if (gpio_get(COL_PINS[c]) == 0) {
+                sw[sw_num]=127;
+                sw_midi_task(sw_num, 127);
+            }else{ 
+                sw[sw_num]=0;
+                sw_midi_task(sw_num, 0);
+            }
+
+        } 
+    
+
+
